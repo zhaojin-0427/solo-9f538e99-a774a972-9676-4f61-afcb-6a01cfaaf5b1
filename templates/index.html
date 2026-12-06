@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}换花台 · 换花单{% endblock %}
+{% block body %}
+<header class="bar">
+  <h1>换花台</h1>
+  <p class="sub">旧纹照序续织，新纹从首纬接上；逐列核对跨接缝浮长。</p>
+</header>
+<main>
+  <section class="card">
+    <h2>新建换花单</h2>
+    <form method="post" action="{{ url_for('create_order') }}" class="stack">
+      <div class="pair">
+        <label>旧纹组织图（每行一纬，0/1 空格分隔或连写）
+          <textarea name="old_pattern" rows="8" required placeholder="1010&#10;0101"></textarea>
+        </label>
+        <label>新纹组织图（与旧纹同宽）
+          <textarea name="new_pattern" rows="8" required placeholder="1001&#10;0110"></textarea>
+        </label>
+      </div>
+      <div class="row">
+        <label>经向浮长上限（格）
+          <input type="number" name="float_limit" min="1" max="1000" value="4" required>
+        </label>
+        <label>申请后可多织的旧纹纬数
+          <input type="number" name="extra_old_picks" min="0" max="500" value="6" required>
+        </label>
+      </div>
+      <p class="hint">
+        换花时旧纹停在循环边界；候选接点 j=0..可多织纬数，j 是接缝前实际续织的旧纹纬数。
+        逐列算“旧纹末纬向上同值格数 + 新纹首纬向下同值格数”，超过浮长上限的接点不合格。
+      </p>
+      <button type="submit">开单并算接点</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>换花单</h2>
+    {% if orders %}
+    <table class="list">
+      <thead>
+        <tr><th>单号</th><th>状态</th><th>幅宽</th><th>浮长上限</th><th>可多织旧纹</th><th>旧纹进度</th><th>新纹进度</th><th></th></tr>
+      </thead>
+      <tbody>
+      {% for o in orders %}
+        <tr>
+          <td>#{{ o.id }}</td>
+          <td><span class="status status-{{ o.status }}">{{ o.status_label }}</span></td>
+          <td>{{ o.old_width }} 列</td>
+          <td>{{ o.float_limit }} 格</td>
+          <td>{{ o.extra_old_picks }} 纬</td>
+          <td>{{ o.old_progress }} 纬</td>
+          <td>{{ o.new_progress }} 纬</td>
+          <td><a href="{{ url_for('order_detail', order_id=o.id) }}">核对 / 续织</a></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+      <p class="muted">尚无换花单。</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% block title %}换花单 #{{ order.id }}{% endblock %}
+{% block body %}
+<header class="bar">
+  <h1>换花单 #{{ order.id }}</h1>
+  <p class="sub">
+    <a href="{{ url_for('index') }}">← 返回换花单列表</a>
+    <span class="status status-{{ order.status }}">{{ order.status_label }}</span>
+  </p>
+</header>
+<main>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for category, message in messages %}
+      <div class="flash flash-{{ category }}">{{ message }}</div>
+    {% endfor %}
+  {% endwith %}
+  {% if error %}
+    <div class="flash flash-err">操作未生效：{{ error }}</div>
+  {% endif %}
+
+  <section class="card instruction">
+    <h2>续织指示</h2>
+    <p>{{ instruction }}</p>
+    <dl class="facts">
+      <dt>幅宽</dt><dd>{{ order.old_width }} 列</dd>
+      <dt>经向浮长上限</dt><dd>{{ order.float_limit }} 格</dd>
+      <dt>申请可多织旧纹</dt><dd>{{ order.extra_old_picks }} 纬</dd>
+      <dt>旧纹累计实织</dt><dd>{{ order.old_progress }} 纬{% if last_old_pick %}（已报至第 {{ last_old_pick }} 纬）{% endif %}</dd>
+      <dt>下一应报旧纬</dt><dd>第 {{ old_next }} 纬</dd>
+      <dt>新纹累计实织</dt><dd>{{ order.new_progress }} 纬{% if last_new_pick %}（已报至第 {{ last_new_pick }} 纬）{% endif %}</dd>
+      <dt>下一应报新纬</dt><dd>第 {{ new_next }} 纬</dd>
+      <dt>已选定接点</dt><dd>{% if order.selected_j is not none %}j={{ order.selected_j }}{% else %}未选定{% endif %}</dd>
+      <dt>已确认接点</dt><dd>{% if order.confirmed_j is not none %}j={{ order.confirmed_j }}{% else %}未确认{% endif %}</dd>
+      <dt>限额内合格接点</dt>
+      <dd>
+        {% for c in junctions if c.qualified %}
+          <span class="chip ok-chip">j={{ c.j }}（旧纹第 {{ c.old_row_no }} 纬，最大浮长 {{ c.max_float }} 格）</span>
+        {% else %}无{% endfor %}
+      </dd>
+    </dl>
+    {% if order.no_junction_reason %}
+      <p class="reason">{{ order.no_junction_reason }}</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>逐纬报实织</h2>
+    {% if order.status == "switched" %}
+      <p class="muted">旧纹已结束，旧纹回报不会推进进度。当前只接受新纹回报。</p>
+    {% endif %}
+    <form method="post" action="{{ url_for('report_pick', order_id=order.id) }}" class="row">
+      <label>纹样
+        <select name="pattern">
+          <option value="old" {% if order.status != "switched" %}selected{% endif %}>旧纹</option>
+          <option value="new" {% if order.status == "switched" %}selected{% endif %}>新纹</option>
+        </select>
+      </label>
+      <label>实织纬号
+        <input type="number" name="pick" min="1" required>
+      </label>
+      <label>实织序号（防重报，从 1 起按纬累加）
+        <input type="number" name="seq" min="1" placeholder="{% if order.status == 'switched' %}{{ order.new_progress + 1 }}{% else %}{{ order.old_progress + 1 }}{% endif %}">
+      </label>
+      <button type="submit">报这一纬</button>
+    </form>
+    <p class="hint">重报、跳号或切换后报旧纹，均不会推进进度，只会给出原因。</p>
+  </section>
+
+  {% if order.status in ("open", "paused") %}
+  <section class="card">
+    <h2>接点选择与暂停</h2>
+    <form method="post" action="{{ url_for('select_junction', order_id=order.id) }}" class="row">
+      <label>接点（序号 j = 接缝前实际续织的旧纹纬数）
+        <input type="number" name="j" min="0" max="{{ order.extra_old_picks }}" required>
+      </label>
+      <button type="submit">选定接点</button>
+    </form>
+    <form method="post" action="{{ url_for('pause_instruction', order_id=order.id) }}">
+      <button type="submit" class="secondary">暂停续织指示，等织工重选</button>
+    </form>
+  </section>
+
+  <section class="card">
+    <h2>确认换花</h2>
+    <p>只有旧纹实织到所选接点（累计 {{ order.old_progress }} / 选定 j={{ order.selected_j if order.selected_j is not none else "—" }}）才能确认。</p>
+    <form method="post" action="{{ url_for('confirm_switch', order_id=order.id) }}">
+      <button type="submit" {% if order.selected_j is none or order.old_progress != order.selected_j %}disabled{% endif %}>确认换花</button>
+    </form>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>接点核对（j=0..{{ order.extra_old_picks }}）</h2>
+    <p class="hint">
+      j 表示接缝前实际续织的旧纹纬数；j=0 表示不再多织旧纹，直接把新纹首纬接在上一循环末纬之后。
+      每列“跨接缝同值”= 旧纹接缝前向上连续同值格数 + 新纹首纬向下连续同值格数（各自在本循环内回绕计数）。
+    </p>
+    {% if order.status == "no_junction" %}
+      <p class="reason">{{ order.no_junction_reason }}</p>
+    {% endif %}
+    <table class="junction">
+      <thead>
+        <tr>
+          <th>接点</th><th>接缝前旧纹末纬</th><th>结论</th><th>最大跨接缝浮长</th><th>超限列</th><th></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for c in junctions %}
+        <tr class="{% if c.qualified %}ok{% else %}bad{% endif %}">
+          <td>j={{ c.j }}</td>
+          <td>第 {{ c.old_row_no }} 纬</td>
+          <td>{% if c.qualified %}合格{% else %}超限{% endif %}</td>
+          <td>{% if c.max_float is not none %}{{ c.max_float }} 格{% else %}无界{% endif %}</td>
+          <td>
+            {% for col in c.failing_columns %}
+              <span class="chip">第 {{ col.col }} 列：{{ float_text(col) }}</span>
+            {% else %}—{% endfor %}
+            <details class="cols">
+              <summary>逐列明细（{{ c.columns|length }} 列）</summary>
+              <table class="column-detail">
+                <thead>
+                  <tr><th>经列</th><th>旧纹末格</th><th>向上同值</th><th>新纹首格</th><th>向下同值</th><th>接缝同值</th><th>跨接缝浮长</th><th>限额</th></tr>
+                </thead>
+                <tbody>
+                {% for col in c.columns %}
+                  <tr class="{% if col.within_limit %}ok{% else %}bad{% endif %}">
+                    <td>{{ col.col }}</td>
+                    <td>{{ col.old_value }}</td>
+                    <td>{{ col.old_run }}</td>
+                    <td>{{ col.new_value }}</td>
+                    <td>{{ col.new_run }}</td>
+                    <td>{{ "是" if col.seam_same else "否" }}</td>
+                    <td>{{ float_text(col) if col.seam_same else "—" }}</td>
+                    <td>{% if col.within_limit %}内{% else %}超{% endif %}</td>
+                  </tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </details>
+          </td>
+          <td>
+            {% if c.qualified and order.status in ("open", "paused") and c.j >= order.old_progress %}
+              <form method="post" action="{{ url_for('select_junction', order_id=order.id) }}">
+                <input type="hidden" name="j" value="{{ c.j }}">
+                <button type="submit" class="small">选此接点</button>
+              </form>
+            {% elif c.qualified and c.j < order.old_progress %}
+              <span class="muted small">已织过</span>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="card">
+    <h2>换花记录</h2>
+    <table class="list">
+      <thead><tr><th>时间（UTC）</th><th>动作</th><th>说明</th></tr></thead>
+      <tbody>
+      {% for e in events %}
+        <tr>
+          <td class="muted small">{{ e.created_at }}</td>
+          <td>{{ e.kind }}</td>
+          <td>{{ e.detail }}</td>
+        </tr>
+      {% else %}
+        <tr><td colspan="3" class="muted">尚无记录。</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</main>
+{% endblock %}

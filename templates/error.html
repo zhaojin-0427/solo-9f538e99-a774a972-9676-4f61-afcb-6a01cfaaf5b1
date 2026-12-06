@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}换花台{% endblock %}
+{% block body %}
+<main>
+  <section class="card">
+    <h2>操作未生效</h2>
+    <p class="reason">{{ message }}</p>
+    <p><a href="{{ url_for('index') }}">← 返回换花单列表</a></p>
+  </section>
+</main>
+{% endblock %}

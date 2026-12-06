@@ -1,0 +1,22 @@
+services:
+  web:
+    build: .
+    image: loom-switchboard:local
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: "${SECRET_KEY:-换花台-本地调试密钥}"
+      DATABASE: /data/loom.db
+      PORT: "8000"
+    volumes:
+      - loom-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  loom-data:
